@@ -32,23 +32,27 @@
 
   const replaceAll = data => App.store.commit(Object.assign({}, data));
 
-  /** يضيف الجديد فقط. الموجود لديك لا يتغير، والإعدادات الحالية تبقى */
-  function merge(data) {
-    const s = App.store.state;
-    const addNew = (mine, theirs, keysOf) => {
-      const seen = new Set(mine.flatMap(keysOf));
-      return theirs.filter(x => {
+  /** ما في theirs وليس في mine، بالمعرّف أو بما يقوم مقامه */
+  function newItems(mine, theirs) {
+    const addNew = (a, b, keysOf) => {
+      const seen = new Set(a.flatMap(keysOf));
+      return b.filter(x => {
         const keys = keysOf(x);
         if (keys.some(k => seen.has(k))) return false;
         keys.forEach(k => seen.add(k));
         return true;
       });
     };
-    const added = {
-      products: addNew(s.products, data.products, p => ['id:' + p.id, 'code:' + p.code]),
-      services: addNew(s.services, data.services, x => ['id:' + x.id, 'name:' + U.searchKey(x.name)]),
-      transactions: addNew(s.transactions, data.transactions, t => [t.id])
+    return {
+      products: addNew(mine.products, theirs.products, p => ['id:' + p.id, 'code:' + p.code]),
+      services: addNew(mine.services, theirs.services, x => ['id:' + x.id, 'name:' + U.searchKey(x.name)]),
+      transactions: addNew(mine.transactions, theirs.transactions, t => [t.id])
     };
+  }
+
+  /** يضيف الجديد فقط. الموجود لديك لا يتغير، والإعدادات الحالية تبقى */
+  function merge(data) {
+    const s = App.store.state, added = newItems(s, data);
     App.store.commit({ products: s.products.concat(added.products), services: s.services.concat(added.services),
       transactions: s.transactions.concat(added.transactions) });
     return { products: added.products.length, services: added.services.length, transactions: added.transactions.length };
@@ -72,7 +76,7 @@
     const last = App.store.lastBackup();
     if (App.store.state.transactions.length < 5 || (last && Date.now() - Date.parse(last) < 7 * 864e5)) return null;
     const box = h('div', { class: 'notice' }, App.ui.icon('shield'),
-      h('span', {}, (last ? 'آخر نسخة احتياطية كانت في ' + U.dayKey(last) + '.' : 'لم تصدّر نسخة احتياطية بعد.') + ' بياناتك محفوظة في هذا المتصفح فقط.'),
+      h('span', {}, (last ? 'آخر نسخة احتياطية كانت في ' + U.dayKey(last) + '.' : 'لم تصدّر نسخة احتياطية بعد.') + (App.sync.status === 'ok' ? ' بياناتك محفوظة على هذا الجهاز فقط.' : ' بياناتك محفوظة في هذا المتصفح فقط.')),
       button('تصدير نسخة الآن', () => { exportNow(); box.remove(); }, 'small', { icon: 'download' }));
     return box;
   }
@@ -114,11 +118,14 @@
       if (picker.files[0]) importFile(picker.files[0]);
       picker.value = '';
     } });
-    return panel(['shield', 'النسخ الاحتياطي', 'بياناتك محفوظة في هذا المتصفح فقط، ومسح بيانات المتصفح يحذفها. صدّر نسخة بانتظام واحفظها خارج الجهاز.'],
+    const ok = App.sync.status === 'ok';
+    return panel(['shield', 'البيانات والنسخ الاحتياطي', ok
+      ? 'بياناتك محفوظة في المجلد data داخل مجلد التطبيق، وهي نفسها في كل متصفح على هذا الجهاز. صدّر نسخة بانتظام واحفظها خارج الجهاز.'
+      : 'بياناتك محفوظة الآن في هذا المتصفح فقط. شغّل التطبيق من start.bat لتُحفظ في ملف واحد لكل المتصفحات.'],
       h('div', { class: 'actions' },
         button('تصدير نسخة احتياطية', exportNow, 'primary', { icon: 'download' }),
         button('استيراد نسخة', () => picker.click(), '', { icon: 'upload' }), picker));
   }
 
-  App.backup = { serialize, parse, merge, replaceAll, importFile, reminder, panel: backupPanel };
+  App.backup = { APP_ID, newItems, serialize, parse, merge, replaceAll, importFile, reminder, panel: backupPanel };
 })(window.App);

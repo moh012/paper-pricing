@@ -46,32 +46,8 @@
     [i + 1, Number(p.code), p.name, p.unit, p.cost === null ? null : p.cost / 100, p.price / 100,
       /^[1-9]\d{0,8}$/.test(p.notes) ? Number(p.notes) : p.notes]));
 
-  /** يجد صف العناوين في أول ورقة تحتويه، ويعيد الصفوف بعده بأسماء الحقول. العمود الغائب لا يظهر في السجل */
-  function readRows(sheets) {
-    for (const rows of sheets) {
-      for (let i = 0; i < Math.min(rows.length, 20); i++) {
-        const titles = Array.from(rows[i].cells, x => U.searchKey(x)), at = {};
-        for (const f in HEADERS) {
-          const c = titles.findIndex(t => HEADERS[f].some(name => U.searchKey(name) === t));
-          if (c >= 0) at[f] = c;
-        }
-        if (REQUIRED.some(f => !(f in at))) continue;
-        return rows.slice(i + 1).map(({ row, cells }) => {
-          const r = { row };
-          for (const f in at) r[f] = typeof cells[at[f]] === 'number' ? cells[at[f]] : U.cleanText(cells[at[f]], 1000);
-          return r;
-        }).filter(r => Object.keys(at).some(f => r[f] !== ''));
-      }
-    }
-    throw new Error('لم نجد الأعمدة المطلوبة: رقم الصنف، اسم الصنف، سعر البيع. صدّر ملفًا من هنا واستعمله نموذجًا.');
-  }
-
-  /** خلية مبلغ ← هللات. العدد الناتج عن معادلة قد يحمل خانات أكثر، فيُقرّب إلى أقرب هللة */
-  function cellMoney(value) {
-    if (typeof value !== 'number') return { money: U.parseMoney(value) };
-    const exact = Number((value * 100).toPrecision(12)), money = Math.round(exact);
-    return { money: value >= 0 && money <= 999999999 ? money : NaN, rounded: money !== exact };
-  }
+  const readRows = sheets => App.excel.records(sheets, HEADERS, REQUIRED,
+    'لم نجد الأعمدة المطلوبة: رقم الصنف، اسم الصنف، سعر البيع. صدّر ملفًا من هنا واستعمله نموذجًا.');
 
   /** يحسب نتيجة الاستيراد دون حفظ. المطابقة برقم الصنف، والخلية الفارغة لا تمسح قيمة موجودة */
   function planImport(rows) {
@@ -92,7 +68,7 @@
       }
       for (const [f, label] of [['cost', 'التكلفة'], ['price', 'سعر البيع']]) {
         if (r[f] === undefined || r[f] === '') continue;
-        const m = cellMoney(r[f]);
+        const m = U.cellMoney(r[f]);
         if (Number.isNaN(m.money)) problem = problem || label + ' «' + r[f] + '» مبلغ غير صحيح.';
         next[f] = m.money;
         rounded = rounded || m.rounded;

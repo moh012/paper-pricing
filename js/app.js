@@ -97,9 +97,10 @@
 
   /** حالة النسخ الاحتياطي في أسفل القائمة */
   App.syncBackupStatus = function () {
-    const last = App.store.lastBackup();
-    backupStatus.classList.toggle('late', !last || Date.now() - Date.parse(last) > 7 * 864e5);
-    backupStatus.querySelector('span').replaceChildren(last ? 'آخر نسخة ' : 'لا توجد نسخة احتياطية', last ? ltr(U.dayKey(last)) : '');
+    const last = App.store.lastBackup(), offline = App.sync.status === 'error';
+    backupStatus.title = App.sync.message;
+    backupStatus.classList.toggle('late', offline || !last || Date.now() - Date.parse(last) > 7 * 864e5);
+    backupStatus.querySelector('span').replaceChildren(offline ? 'ملف البيانات غير متصل' : last ? 'آخر نسخة ' : 'لا توجد نسخة احتياطية', last && !offline ? ltr(U.dayKey(last)) : '');
   };
 
   App.renderShell = function () {
@@ -172,6 +173,13 @@
     // تعديل من تبويب آخر: حدّث العرض، إلا أثناء تعبئة نموذج
     App.store.watch(() => {
       if (current !== 'pricing' && current !== 'settings' && !document.querySelector('dialog')) App.refresh();
+    });
+    // بيانات جديدة من الملف المشترك. أول مرة تُرسم الصفحة كاملة (المسودة محفوظة)، وبعدها دون مقاطعة التسعير
+    let first = true;
+    App.sync.start(() => {
+      const busy = document.querySelector('dialog') || (App.isDirty && App.isDirty());
+      if (!busy && (first || (current !== 'pricing' && current !== 'settings'))) App.renderShell();
+      first = false;
     });
   };
 })(window.App);

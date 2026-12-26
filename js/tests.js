@@ -365,6 +365,70 @@
     await P.importExcel(new Blob(['ليس ملف إكسل'])); assert(!$('dialog') && $('#toasts .error'), 'قُبل ملف خاطئ');
     let refused = false; try { P.readRows([[{ row: 1, cells: ['أي', 'شيء'] }]]); } catch (e) { refused = true; } assert(refused, 'قُبل ملف بلا أعمدة');
   });
+  await test('تقرير المبيعات: تصدير Excel ثم استيراده يعيد العمليات نفسها، بلا تكرار، ويرفض الخطأ', async () => {
+    const R = App.reports, before = S().transactions;
+    App.store.commit({ services: [{ id: 'svc1', name: 'تغليف (فاخر)', price: 500, createdAt: new Date().toISOString() }] });
+    const offer = App.pricing.createTransaction({ product: S().products[0], quantity: 300, unitPrice: 17, offerTotal: 5000, copies: 1,
+      lines: [{ serviceId: 'svc1', name: 'تغليف (فاخر)', price: 500, qty: 2 }, { serviceId: 'x', name: 'قص', price: 25, qty: 3 }] });
+    const list = before.concat(offer);
+    App.store.commit({ transactions: [] });
+    const file = R.toExcel(list);
+    App.go('reports');
+    const done = R.importExcel(file); while (!$('dialog')) await tick();
+    dialogButton('import'); await done;
+    const key = l => JSON.stringify(l.map(t => [t.id, t.at, t.productCode, t.productName, t.quantity, t.unitPrice, t.paperTotal,
+      t.services.map(s => [s.name, s.price, s.qty]), t.finalTotal, t.barcode, t.printed]).sort());
+    equal(key(S().transactions), key(list));
+    const again = R.planImport(R.readRows(await App.excel.read(file)));
+    equal([again.added.length, again.same, again.errors.length].join(), [0, list.length, 0].join());
+    const rows = [{ row: 2, at: '2026-01-31', code: 99889, quantity: 10, unit: 0.5 }, { row: 3, at: '٣١/١/٢٠٢٦ 14:05', code: '99889', quantity: '10', total: 7, services: 'قص (1 × 2.00)' },
+      { row: 4, at: '2026-02-31', code: 99889, quantity: 1, unit: 1 }, { row: 5, at: '2026-01-01', code: 99889, quantity: 10, unit: 1, total: 11 },
+      { row: 6, at: '2026-01-01', code: 77777, quantity: 1, unit: 1 }, { row: 7, at: '2026-01-31', code: 99889, quantity: 10, unit: 0.5 }];
+    const p = R.planImport(rows);
+    equal(p.added.map(t => t.finalTotal).join(), '500,700,500'); equal(p.errors.length, 3); equal(new Date(p.added[1].at).getHours(), 14);
+    App.store.commit({ transactions: S().transactions.concat(p.added) }); equal(R.planImport(rows).same, 3);
+    App.store.commit({ transactions: before });
+  });
+  await test('ملف البيانات المشترك: متصفحان يريان البيانات نفسها، والحذف والتعديل المتزامن والانقطاع بلا فقد', async () => {
+    const realFetch = window.fetch, main = App.store.prefix, server = { text: null, rev: 'none', n: 0, up: true };
+    window.fetch = async (u, o) => {
+      if (!server.up) throw new TypeError('offline');
+      const base = o.headers['X-Base'], reply = (status, body) => new Response(body, { status, headers: { 'X-Rev': server.rev } });
+      if (o.method === 'GET') return server.text === null ? reply(404) : base === server.rev ? reply(204, null) : reply(200, server.text);
+      if (base !== server.rev) return reply(409);
+      server.text = o.body; server.rev = 'r' + (++server.n); return reply(200, '{}');
+    };
+    const use = async name => { App.store.prefix = 'ppbs-test:' + name + ':'; App.store.init(); await App.sync.run(); };
+    const add = (name, code) => equal(App.products.save({ name, code, price: '1' }), null);
+    const codes = () => S().products.map(p => p.code).sort().join();
+    const fileCodes = () => JSON.parse(server.text).data.products.map(p => p.code).sort().join();
+    window.PAPER_PRICING_KEY = 'k';
+    try {
+      // متصفحان فيهما بيانات مختلفة قبل أول اتصال
+      App.store.prefix = 'ppbs-test:b:'; App.store.init(); add('ب', '00002');
+      App.store.prefix = 'ppbs-test:a:'; App.store.init(); add('أ', '00001');
+      B.helperUrl = 'x';
+      await use('new'); equal(server.text, null); // متصفح فارغ لا ينشئ ملفًا فارغًا
+      await use('a'); equal(fileCodes(), '00001');
+      await use('b'); equal(codes(), '00001,00002'); equal(fileCodes(), '00001,00002');
+      await use('new'); equal(codes(), '00001,00002');
+      // حذف في متصفح وإضافة في آخر وهو منقطع
+      await use('a'); App.products.remove(S().products.find(p => p.code === '00002').id); await App.sync.run(); equal(fileCodes(), '00001');
+      server.up = false; await use('b'); equal(App.sync.status, 'error'); add('ج', '00003'); await App.sync.run();
+      equal(codes(), '00001,00002,00003'); equal(fileCodes(), '00001');
+      server.up = true; await App.sync.run(); equal(App.sync.status, 'ok'); equal(codes(), '00001,00003'); equal(fileCodes(), '00001,00003');
+      // تلف التخزين في متصفح لا يمسح الملف
+      localStorage.setItem('ppbs-test:b:products', '{oops'); await use('b'); equal(codes(), '00001,00003');
+      localStorage.setItem('ppbs-test:b:products', '{oops'); App.store.init(); add('د', '00004'); await App.sync.run();
+      equal(codes(), '00001,00003,00004'); equal(fileCodes(), '00001,00003,00004');
+      // ملف لا يُقرأ يبقى كما هو
+      server.text = 'تالف'; server.rev = 'bad'; add('هـ', '00005'); await App.sync.run(); equal(server.text, 'تالف'); equal(App.sync.status, 'error');
+    } finally {
+      window.fetch = realFetch; B.helperUrl = ''; App.sync.status = 'off'; window.PAPER_PRICING_KEY = '';
+      for (const n of ['a', 'b', 'new']) { App.store.prefix = 'ppbs-test:' + n + ':'; App.store.clearAll(); }
+      App.store.prefix = main; App.store.init();
+    }
+  });
   await test('كل الصفحات تُعرض بلا أخطاء', () => {
     ['home', 'pricing', 'products', 'services', 'history', 'reports', 'settings'].forEach(v => { App.go(v); assert($('#app h1'), v); });
   });

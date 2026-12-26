@@ -73,11 +73,11 @@
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const letter = i => String.fromCharCode(65 + i); // حتى 26 عمودًا
 
-  /** columns: [{title, width, format?: 'money'|'code'}]، rows: صفوف من نصوص أو أعداد أو null */
+  /** columns: [{title, width, format?: 'money'|'code'|'date'|'unit'}]، rows: صفوف من نصوص أو أعداد أو null */
   function write(sheetName, columns, rows) {
     const strings = new Map();
     const shared = s => { if (!strings.has(s)) strings.set(s, strings.size); return strings.get(s); };
-    const styles = { money: 1, code: 2 };
+    const styles = { money: 1, code: 2, date: 4, unit: 5 };
     const cell = (value, c, r) => {
       const at = ' r="' + letter(c) + r + '" s="' + (r > 1 && styles[columns[c].format] || 3) + '"';
       if (value == null || value === '') return '<c' + at + '/>';
@@ -108,11 +108,12 @@
       'xl/tables/table1.xml': XML + '<table xmlns="' + MAIN + '" id="1" name="Table1" displayName="Table1" ref="' + ref + '"><autoFilter ref="' + ref + '"/>' +
         '<tableColumns count="' + columns.length + '">' + columns.map((c, i) => '<tableColumn id="' + (i + 1) + '" name="' + esc(c.title) + '"/>').join('') +
         '</tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>',
-      'xl/styles.xml': XML + '<styleSheet xmlns="' + MAIN + '"><numFmts count="1"><numFmt numFmtId="164" formatCode="00000"/></numFmts>' +
+      'xl/styles.xml': XML + '<styleSheet xmlns="' + MAIN + '"><numFmts count="3"><numFmt numFmtId="164" formatCode="00000"/>' +
+        '<numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd\\ hh:mm"/><numFmt numFmtId="166" formatCode="0.00##"/></numFmts>' +
         '<fonts count="1"><font><sz val="11"/><name val="Arial"/></font></fonts>' +
         '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
         '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>' +
-        '<cellXfs count="4"><xf xfId="0"/>' + xf(2) + xf(164) + xf(0) + '</cellXfs></styleSheet>',
+        '<cellXfs count="6"><xf xfId="0"/>' + xf(2) + xf(164) + xf(0) + xf(165) + xf(166) + '</cellXfs></styleSheet>',
       'xl/sharedStrings.xml': XML + '<sst xmlns="' + MAIN + '">' + [...strings.keys()].map(s => '<si><t xml:space="preserve">' + esc(s) + '</t></si>').join('') + '</sst>'
     };
     return new Blob(zip(files), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -168,5 +169,34 @@
     }
   }
 
-  App.excel = { write, read };
+  /** يجد صف العناوين في أول ورقة تحتويه، ويعيد الصفوف بعده بأسماء الحقول. العمود الغائب لا يظهر في السجل.
+      headers: {الحقل: [العناوين المقبولة]} */
+  function records(sheets, headers, required, missing) {
+    const U = App.util;
+    for (const rows of sheets) {
+      for (let i = 0; i < Math.min(rows.length, 20); i++) {
+        const titles = Array.from(rows[i].cells, x => U.searchKey(x)), at = {};
+        for (const f in headers) {
+          const c = titles.findIndex(t => headers[f].some(name => U.searchKey(name) === t));
+          if (c >= 0) at[f] = c;
+        }
+        if (required.some(f => !(f in at))) continue;
+        return rows.slice(i + 1).map(({ row, cells }) => {
+          const r = { row };
+          for (const f in at) r[f] = typeof cells[at[f]] === 'number' ? cells[at[f]] : U.cleanText(cells[at[f]], 5000);
+          return r;
+        }).filter(r => Object.keys(at).some(f => r[f] !== ''));
+      }
+    }
+    throw new Error(missing);
+  }
+
+  /** التاريخ في Excel: عدد الأيام بالتوقيت المحلي منذ 1899-12-30 */
+  const fromDate = iso => { const d = new Date(iso); return (d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5 + 25569; };
+  function toDate(serial) {
+    const u = new Date(Math.round((serial - 25569) * 864e5));
+    return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate(), u.getUTCHours(), u.getUTCMinutes(), u.getUTCSeconds(), u.getUTCMilliseconds());
+  }
+
+  App.excel = { write, read, records, fromDate, toDate };
 })(window.App);

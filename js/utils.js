@@ -21,6 +21,13 @@ window.App = window.App || { views: {} };
     return m ? Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0')) : NaN;
   }
 
+  /** خلية Excel ← هللات. العدد الناتج عن معادلة قد يحمل خانات أكثر، فيُقرّب إلى أقرب هللة */
+  function cellMoney(value) {
+    if (typeof value !== 'number') return { money: parseMoney(value) };
+    const exact = Number((value * 100).toPrecision(12)), money = Math.round(exact);
+    return { money: value >= 0 && money <= 999999999 ? money : NaN, rounded: money !== exact };
+  }
+
   /** عدد صحيح موجب ضمن الحد، أو NaN */
   function parseCount(value, max) {
     const s = latinDigits(value).trim();
@@ -108,7 +115,7 @@ window.App = window.App || { views: {} };
   }
 
   App.util = {
-    latinDigits, parseMoney, parseCount, formatAmount, formatUnit, formatMoney, RIYAL, formatCount, toInput,
+    latinDigits, parseMoney, cellMoney, parseCount, formatAmount, formatUnit, formatMoney, RIYAL, formatCount, toInput,
     dayKey, formatDateTime, transactionId, priceBarcode, recordId, cleanText, searchKey, matches, download
   };
 })(window.App);

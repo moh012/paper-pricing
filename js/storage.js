@@ -163,25 +163,60 @@
       const slot = this.key('corrupt:' + name);
       let saved = true;
       if (!this.readOnly && backend.getItem(slot) !== raw) saved = this.tryRaw(() => backend.setItem(slot, raw));
+      // ما في هذا المتصفح ناقص: تُقرأ بيانات الملف المشترك من جديد ولا يُكتب فوقها
+      const meta = this.syncMeta();
+      if (meta) this.tryRaw(() => this.setSyncMeta({ rev: '', touched: meta.touched }));
       this.warnings.push('وجدنا ' + what + ' في ' + label + ' وتجاوزناها. ' +
         (saved ? 'احتفظنا بالأصل في المتصفح. ' : 'تعذر الاحتفاظ بنسخة من الأصل. ') + 'راجع البيانات أو استعد نسخة احتياطية.');
     },
 
     tryRaw(fn) { try { fn(); return true; } catch (e) { return false; } },
 
+    /* حالة المزامنة مع الملف المشترك: {rev: آخر نسخة عرفناها، touched: معرّفات ما تغير هنا ولم يصل بعد}. null = لم يتصل قط */
+    syncMeta() {
+      try { const m = JSON.parse(backend.getItem(this.key('sync'))); return m && typeof m.rev === 'string' && m.touched ? m : null; } catch (e) { return null; }
+    },
+    setSyncMeta(meta) { backend.setItem(this.key('sync'), JSON.stringify(meta)); },
+    track(patch) {
+      const meta = this.syncMeta();
+      if (!meta) return null;
+      const touched = Object.assign({}, meta.touched);
+      if (patch.settings) touched.settings = true;
+      for (const k of COLLECTIONS) {
+        if (!patch[k]) continue;
+        const old = new Map(this.state[k].map(x => [x.id, x])), ids = new Set(touched[k]);
+        for (const x of patch[k]) {
+          const was = old.get(x.id);
+          if (was !== x && JSON.stringify(was) !== JSON.stringify(x)) ids.add(x.id);
+          old.delete(x.id);
+        }
+        for (const id of old.keys()) ids.add(id); // المحذوف
+        touched[k] = [...ids];
+      }
+      return { rev: meta.rev, touched };
+    },
+    /** محتوى الملف المشترك من المحفوظ فعلًا، بصيغة النسخة الاحتياطية نفسها */
+    rawExport(app) {
+      return '{"app":' + JSON.stringify(app) + ',"schema":' + SCHEMA + ',"exportedAt":"' + new Date().toISOString() + '","data":{' +
+        KEYS.map(n => '"' + n + '":' + (backend.getItem(this.key(n)) || JSON.stringify(this.state[n]))).join(',\n') + '}}';
+    },
+
     /** يحفظ مجموعة تغييرات دفعة واحدة؛ عند الفشل تعود القيم السابقة ويُرمى خطأ واضح */
-    commit(patch) {
+    commit(patch, fromFile) {
       if (this.readOnly) throw new Error('الحفظ متوقف لأن البيانات من إصدار أحدث.');
-      const names = Object.keys(patch);
+      const values = Object.assign({}, patch), sync = fromFile || this.track(patch);
+      if (sync) values.sync = sync;
+      const names = Object.keys(values);
       const before = names.map(n => backend.getItem(this.key(n)));
       try {
-        names.forEach(n => backend.setItem(this.key(n), JSON.stringify(patch[n])));
+        names.forEach(n => backend.setItem(this.key(n), JSON.stringify(values[n])));
       } catch (e) {
         names.forEach((n, i) => this.tryRaw(() => before[i] === null
           ? backend.removeItem(this.key(n)) : backend.setItem(this.key(n), before[i])));
         throw new Error('لم يُحفظ التغيير لأن مساحة التخزين ممتلئة. صدّر نسخة احتياطية ثم احذف عمليات قديمة.');
       }
       Object.assign(this.state, patch);
+      if (!fromFile && App.sync) App.sync.run();
     },
 
     /** مزامنة عند التعديل من تبويب آخر */
@@ -201,8 +236,8 @@
       this.tryRaw(() => backend.setItem(this.key('ui:' + name), value));
     },
 
-    clearAll() { KEYS.concat('schema', 'lastBackup',KEYS.map(k => 'corrupt:' + k)).forEach(n => backend.removeItem(this.key(n))); },
-    clean, cleanList, SCHEMA, COLLECTIONS
+    clearAll() { KEYS.concat('schema', 'lastBackup', 'sync', KEYS.map(k => 'corrupt:' + k)).forEach(n => backend.removeItem(this.key(n))); },
+    clean, cleanList, DEFAULT_SETTINGS, SCHEMA, COLLECTIONS
   };
 
   App.store = store;
