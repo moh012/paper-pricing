@@ -76,7 +76,7 @@
     const last = App.store.lastBackup();
     if (App.store.state.transactions.length < 5 || (last && Date.now() - Date.parse(last) < 7 * 864e5)) return null;
     const box = h('div', { class: 'notice' }, App.ui.icon('shield'),
-      h('span', {}, (last ? 'آخر نسخة احتياطية كانت في ' + U.dayKey(last) + '.' : 'لم تصدّر نسخة احتياطية بعد.') + (App.sync.status === 'ok' ? ' احتفظ بنسخة خارج السيرفر أيضًا.' : ' بياناتك محفوظة في هذا المتصفح فقط.')),
+      h('span', {}, (last ? 'آخر نسخة احتياطية كانت في ' + U.dayKey(last) + '.' : 'لم تصدّر نسخة احتياطية بعد.') + (App.sync.status === 'ok' ? ' بياناتك محفوظة على هذا الجهاز فقط.' : ' بياناتك محفوظة في هذا المتصفح فقط.')),
       button('تصدير نسخة الآن', () => { exportNow(); box.remove(); }, 'small', { icon: 'download' }));
     return box;
   }
@@ -113,17 +113,6 @@
     } catch (e) { toast(e.message, 'error'); }
   }
 
-  /** استعادة نسخة تلقائية من السيرفر، بالمعاينة نفسها */
-  async function pickDaily() {
-    try {
-      const days = await App.sync.backups();
-      if (!days.length) return toast('لا توجد نسخ تلقائية بعد. تُؤخذ أول نسخة في يوم العمل القادم.', 'warning');
-      const day = await modal({ title: 'النسخ التلقائية', body: h('p', {}, 'كل نسخة هي البيانات كما كانت قبل أول تعديل في ذلك اليوم.'),
-        actions: days.slice(0, 10).map(d => ({ label: d, value: d })).concat({ label: 'إلغاء', value: null, id: 'cancel' }) });
-      if (day) importFile(new Blob([await App.sync.backups(day)]));
-    } catch (e) { toast(e.message, 'error'); }
-  }
-
   function backupPanel() {
     const picker = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => {
       if (picker.files[0]) importFile(picker.files[0]);
@@ -131,12 +120,11 @@
     } });
     const ok = App.sync.status === 'ok';
     return panel(['shield', 'البيانات والنسخ الاحتياطي', ok
-      ? 'بياناتك محفوظة في السيرفر، وهي نفسها على كل الأجهزة. تُؤخذ نسخة تلقائية كل يوم عمل، ويمكنك تصدير نسخة تحتفظ بها عندك.'
-      : 'لا يوجد اتصال بالسيرفر الآن. عملك محفوظ في هذا المتصفح، ويُرسل تلقائيًا عند عودة الاتصال.'],
+      ? 'بياناتك محفوظة في المجلد data داخل مجلد التطبيق، وهي نفسها في كل متصفح على هذا الجهاز. صدّر نسخة بانتظام واحفظها خارج الجهاز.'
+      : 'بياناتك محفوظة الآن في هذا المتصفح فقط. شغّل التطبيق من start.bat لتُحفظ في ملف واحد لكل المتصفحات.'],
       h('div', { class: 'actions' },
         button('تصدير نسخة احتياطية', exportNow, 'primary', { icon: 'download' }),
-        button('استيراد نسخة', () => picker.click(), '', { icon: 'upload' }), picker,
-        button('النسخ التلقائية', pickDaily, '', { icon: 'shield' })));
+        button('استيراد نسخة', () => picker.click(), '', { icon: 'upload' }), picker));
   }
 
   App.backup = { APP_ID, newItems, serialize, parse, merge, replaceAll, importFile, reminder, panel: backupPanel };

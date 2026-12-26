@@ -1,7 +1,8 @@
 ﻿# الطباعة المباشرة: يستقبل الملصق من التطبيق على هذا الجهاز فقط، ويرسله إلى طابعة Zebra بلغتها (ZPL)
 # وبمقاسه، فلا يعتمد على مقاس الورق في التعريف، وبلا نافذة طباعة ولا هوامش ولا تاريخ.
-# -Site: رابط الموقع المسموح له بالطباعة. -Printer: اسم طابعة محددة. -OutFile: للتجربة، يكتب الأوامر في ملف بدل الطابعة.
-param([string]$Printer = '', [int]$Port = 17420, [string]$OutFile = '', [string]$Site = 'https://paper-pricing.mnmn030405.workers.dev')
+# ويحفظ بيانات التطبيق في ملف واحد (المجلد data) تقرؤه كل المتصفحات على هذا الجهاز.
+# -Printer: اسم طابعة محددة. -OutFile: للتجربة، يكتب الأوامر في ملف بدل الطابعة.
+param([string]$Printer = '', [int]$Port = 17420, [string]$OutFile = '', [string]$DataDir = (Join-Path $PSScriptRoot 'data'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -173,6 +174,44 @@ function Write-LabelPage($g) {
   }
 }
 
+# ---------- ملف البيانات ----------
+$dataFile = Join-Path $DataDir 'paper-pricing-data.json'
+
+# مفتاح يقرؤه التطبيق من القرص. بدونه لا تُقرأ البيانات، فلا تصل إليها مواقع الإنترنت
+function Get-DataKey {
+  $file = Join-Path $DataDir 'key.js'
+  [void][IO.Directory]::CreateDirectory($DataDir)
+  if ((Test-Path -LiteralPath $file) -and [IO.File]::ReadAllText($file) -match "'([0-9a-f]{64})'") { return $Matches[1] }
+  $random = New-Object byte[] 32
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  $rng.GetBytes($random); $rng.Dispose()
+  $key = [BitConverter]::ToString($random).Replace('-', '').ToLower()
+  [IO.File]::WriteAllText($file, "window.PAPER_PRICING_KEY = '$key';", [Text.Encoding]::ASCII)
+  $key
+}
+
+function Get-Revision([byte[]]$bytes) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLower() } finally { $sha.Dispose() }
+}
+
+# الكتابة في ملف مؤقت ثم التبديل، فلا يتلف الملف إن انقطعت الكهرباء. ونسخة يومية قبل أول تعديل، لآخر 30 يوم عمل
+function Save-Data([byte[]]$bytes) {
+  [void][IO.Directory]::CreateDirectory($DataDir)
+  $temp = "$dataFile.tmp"
+  $stream = New-Object IO.FileStream($temp, [IO.FileMode]::Create)
+  try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+  if (-not [IO.File]::Exists($dataFile)) { [IO.File]::Move($temp, $dataFile); return }
+  $backups = Join-Path $DataDir 'backups'
+  [void][IO.Directory]::CreateDirectory($backups)
+  $daily = Join-Path $backups ((Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) + '.json')
+  if (-not [IO.File]::Exists($daily)) {
+    [IO.File]::Copy($dataFile, $daily)
+    Get-ChildItem -LiteralPath $backups -Filter '????-??-??.json' | Sort-Object Name -Descending | Select-Object -Skip 30 | Remove-Item -Force
+  }
+  [IO.File]::Replace($temp, $dataFile, "$dataFile.previous")
+}
+
 # نسخة سابقة من هذا البرنامج قد تكون تعمل: أوقفها حتى تعمل النسخة الحالية
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
   Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '-File\s+"?[^"]*print-helper\.ps1' } |
@@ -182,14 +221,17 @@ Start-Sleep -Milliseconds 300
 $listener = New-Object Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 try { $listener.Start() } catch { exit 1 }
+$dataKey = ''
+try { $dataKey = Get-DataKey } catch { } # الطباعة تعمل حتى لو تعذرت الكتابة في المجلد
 while ($listener.IsListening) {
   $c = $listener.GetContext()
-  $code = 200; $reply = @{}
+  $code = 200; $reply = @{}; $raw = $null
   try {
     $origin = $c.Request.Headers['Origin']
-    if ($origin -cne 'null' -and $origin -cne $Site) { $code = 403; throw 'مصدر غير مسموح.' } # صفحات file:// ترسل null
-    $c.Response.Headers.Add('Access-Control-Allow-Origin', $origin)
-    $c.Response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
+    if ($origin -ne 'null') { $code = 403; throw 'مصدر غير مسموح.' } # صفحات file:// ترسل null
+    $c.Response.Headers.Add('Access-Control-Allow-Origin', 'null')
+    $c.Response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type, X-Key, X-Base')
+    $c.Response.Headers.Add('Access-Control-Expose-Headers', 'X-Rev')
     $c.Response.Headers.Add('Access-Control-Allow-Private-Network', 'true')
     if ($c.Request.HttpMethod -eq 'POST' -and $c.Request.Url.AbsolutePath -eq '/print') {
       if ($c.Request.ContentType -notlike 'application/json*' -or $c.Request.ContentLength64 -gt 100000) { $code = 400; throw 'طلب غير صالح.' }
@@ -201,11 +243,36 @@ while ($listener.IsListening) {
       $code = 500
       $reply.printers = @(Find-LabelPrinter | ForEach-Object { @{ name = $_.Name; port = $_.PortName; offline = [bool]$_.WorkOffline } })
       $code = 200
+    } elseif ($c.Request.HttpMethod -in 'GET', 'POST' -and $c.Request.Url.AbsolutePath -eq '/data') {
+      if (-not $dataKey) { $code = 500; $dataKey = Get-DataKey }
+      if ($c.Request.Headers['X-Key'] -cne $dataKey) { $code = 403; throw 'مفتاح غير صحيح.' }
+      $code = 500
+      $base = $c.Request.Headers['X-Base']
+      $rev = 'none'; $stored = $null
+      if ([IO.File]::Exists($dataFile)) { $stored = [IO.File]::ReadAllBytes($dataFile); $rev = Get-Revision $stored }
+      if ($c.Request.HttpMethod -eq 'GET') {
+        if ($rev -eq 'none') { $code = 404 }
+        elseif ($rev -eq $base) { $code = 204 }
+        else { $raw = $stored; $code = 200 }
+      } elseif ($base -ne $rev) { $code = 409 } # غيّره متصفح آخر
+      else {
+        $length = $c.Request.ContentLength64
+        if ($c.Request.ContentType -notlike 'application/json*' -or $length -lt 2 -or $length -gt 50MB) { $code = 400; throw 'طلب غير صالح.' }
+        $memory = New-Object IO.MemoryStream
+        $c.Request.InputStream.CopyTo($memory)
+        $body = $memory.ToArray()
+        if ($body.Length -ne $length) { $code = 400; throw 'وصلت البيانات ناقصة.' }
+        Save-Data $body
+        $rev = Get-Revision $body
+        $code = 200
+      }
+      $c.Response.Headers.Add('X-Rev', $rev)
     } elseif ($c.Request.HttpMethod -ne 'OPTIONS') { $code = 404; throw 'غير موجود.' }
   } catch { $reply = @{ error = $_.Exception.Message } }
   try {
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($reply | ConvertTo-Json -Compress -Depth 4))
     $c.Response.StatusCode = $code
+    if ($code -eq 204) { $c.Response.Close(); continue }
+    $bytes = if ($raw) { , $raw } else { , [Text.Encoding]::UTF8.GetBytes(($reply | ConvertTo-Json -Compress -Depth 4)) }
     $c.Response.ContentType = 'application/json; charset=utf-8'
     $c.Response.OutputStream.Write($bytes, 0, $bytes.Length)
     $c.Response.Close()
