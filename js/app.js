@@ -100,7 +100,7 @@
     const last = App.store.lastBackup(), offline = App.sync.status === 'error';
     backupStatus.title = App.sync.message;
     backupStatus.classList.toggle('late', offline || !last || Date.now() - Date.parse(last) > 7 * 864e5);
-    backupStatus.querySelector('span').replaceChildren(offline ? 'ملف البيانات غير متصل' : last ? 'آخر نسخة ' : 'لا توجد نسخة احتياطية', last && !offline ? ltr(U.dayKey(last)) : '');
+    backupStatus.querySelector('span').replaceChildren(offline ? 'غير متصل بالسيرفر' : last ? 'آخر نسخة ' : 'لا توجد نسخة احتياطية', last && !offline ? ltr(U.dayKey(last)) : '');
   };
 
   App.renderShell = function () {
@@ -174,7 +174,7 @@
     App.store.watch(() => {
       if (current !== 'pricing' && current !== 'settings' && !document.querySelector('dialog')) App.refresh();
     });
-    // بيانات جديدة من الملف المشترك. أول مرة تُرسم الصفحة كاملة (المسودة محفوظة)، وبعدها دون مقاطعة التسعير
+    // بيانات جديدة من جهاز آخر. أول مرة تُرسم الصفحة كاملة (المسودة محفوظة)، وبعدها دون مقاطعة التسعير
     let first = true;
     App.sync.start(() => {
       const busy = document.querySelector('dialog') || (App.isDirty && App.isDirty());

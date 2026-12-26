@@ -1,0 +1,10 @@
+{
+  // إعداد النشر على Cloudflare. كل رفع إلى main في GitHub يُنشر تلقائيًا، وقاعدة البيانات تُنشأ مع أول نشر.
+  // لا تغيّر name ولا class_name ولا migrations: تغييرها يفصل الموقع عن بياناته.
+  "name": "paper-pricing",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "." },
+  "durable_objects": { "bindings": [{ "name": "SHOP", "class_name": "ShopData" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ShopData"] }]
+}
