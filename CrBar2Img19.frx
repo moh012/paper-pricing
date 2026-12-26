@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Report ScriptLanguage="CSharp" ReportInfo.Created="12/01/2021 16:11:02" ReportInfo.Modified="10/13/2024 12:02:03" ReportInfo.CreatorVersion="2020.1.17.0">
+  <Dictionary>
+    <Parameter Name="Par_Price" DataType="System.String"/>
+    <Parameter Name="Par_ItemName" DataType="System.String"/>
+    <Parameter Name="Par_Unit" DataType="System.String"/>
+    <Parameter Name="Par_BarCodeStr" DataType="System.String"/>
+    <Parameter Name="Par_CompName" DataType="System.String"/>
+    <Parameter Name="Pa_CurrSymbol" DataType="System.String"/>
+    <Parameter Name="Par_ProdDate" DataType="System.String"/>
+    <Parameter Name="Par_ExpDt" DataType="System.String"/>
+    <Parameter Name="Par_Code" DataType="System.String"/>
+    <Parameter Name="Par_UConv" DataType="System.Decimal"/>
+    <Parameter Name="OtherDetails" DataType="System.String"/>
+  </Dictionary>
+  <ReportPage Name="Page1" PaperWidth="37" PaperHeight="23" LeftMargin="0" TopMargin="0" RightMargin="0" BottomMargin="0" Watermark.Font="Arial, 60pt">
+    <PageHeaderBand Name="PageHeader1" Width="139.86" Height="85.05" CanShrink="true" FirstRowStartsNewPage="true" KeepChild="true">
+      <BarcodeObject Name="Barcode1" Left="9.83" Top="37.8" Width="120.8" Height="18.9" AutoSize="false" Expression="[Par_BarCodeStr]" Text="SDSDS" ShowText="false" AllowExpressions="true" Barcode="Code128" Barcode.AutoEncode="true"/>
+      <TextObject Name="Text1" Left="-28.35" Top="9.45" Width="189" Height="15.12" Text="[Par_CompName]" HorzAlign="Center" Font="Arial, 7pt"/>
+      <TextObject Name="Text2" Top="66.15" Width="85.05" Height="18.9" Text="[Par_Price]" HorzAlign="Center" Font="Arial, 9pt, style=Bold"/>
+      <TextObject Name="Text5" Left="-28.35" Top="56.7" Width="189" Height="18.9" Text="[Par_BarCodeStr]" HorzAlign="Center" Font="Arial, 7pt"/>
+      <TextObject Name="Text3" Left="9.45" Top="18.9" Width="132.3" Height="18.9" Text="[Par_ItemName]" HorzAlign="Center" Font="Arial, 8pt, style=Bold"/>
+      <TextObject Name="Text4" Left="66.79" Top="63.15" Width="113.4" Height="18.9" Text="[Pa_CurrSymbol]" VertAlign="Bottom" Font="Arial, 7pt, style=Bold"/>
+    </PageHeaderBand>
+  </ReportPage>
+</Report>
