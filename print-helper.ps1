@@ -1,8 +1,8 @@
 ﻿# الطباعة المباشرة: يستقبل الملصق من التطبيق على هذا الجهاز فقط، ويرسله إلى طابعة Zebra بلغتها (ZPL)
 # وبمقاسه، فلا يعتمد على مقاس الورق في التعريف، وبلا نافذة طباعة ولا هوامش ولا تاريخ.
 # ويحفظ بيانات التطبيق في ملف واحد (المجلد data) تقرؤه كل المتصفحات على هذا الجهاز.
-# -Printer: اسم طابعة محددة. -OutFile: للتجربة، يكتب الأوامر في ملف بدل الطابعة.
-param([string]$Printer = '', [int]$Port = 17420, [string]$OutFile = '', [string]$DataDir = (Join-Path $PSScriptRoot 'data'))
+# -Site: رابط الموقع المسموح له بالطباعة. -Printer: اسم طابعة محددة. -OutFile: للتجربة، يكتب الأوامر في ملف بدل الطابعة.
+param([string]$Printer = '', [int]$Port = 17420, [string]$OutFile = '', [string]$Site = 'https://paper-pricing.mnmn030405.workers.dev', [string]$DataDir = (Join-Path $PSScriptRoot 'data'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
@@ -228,8 +228,8 @@ while ($listener.IsListening) {
   $code = 200; $reply = @{}; $raw = $null
   try {
     $origin = $c.Request.Headers['Origin']
-    if ($origin -ne 'null') { $code = 403; throw 'مصدر غير مسموح.' } # صفحات file:// ترسل null
-    $c.Response.Headers.Add('Access-Control-Allow-Origin', 'null')
+    if ($origin -cne 'null' -and $origin -cne $Site) { $code = 403; throw 'مصدر غير مسموح.' } # صفحات file:// ترسل null
+    $c.Response.Headers.Add('Access-Control-Allow-Origin', $origin)
     $c.Response.Headers.Add('Access-Control-Allow-Headers', 'Content-Type, X-Key, X-Base')
     $c.Response.Headers.Add('Access-Control-Expose-Headers', 'X-Rev')
     $c.Response.Headers.Add('Access-Control-Allow-Private-Network', 'true')

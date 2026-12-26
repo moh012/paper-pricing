@@ -42,6 +42,7 @@
   }
 
   B.helperUrl = ''; // الاختبارات لا ترسل شيئًا إلى الطابعة
+  App.sync.on = App.sync.local = false; // ولا إلى السيرفر
   App.store.prefix = 'ppbs-test:';
   App.store.clearAll();
   App.start();
@@ -389,9 +390,10 @@
     App.store.commit({ transactions: S().transactions.concat(p.added) }); equal(R.planImport(rows).same, 3);
     App.store.commit({ transactions: before });
   });
-  await test('ملف البيانات المشترك: متصفحان يريان البيانات نفسها، والحذف والتعديل المتزامن والانقطاع بلا فقد', async () => {
+  for (const local of [false, true]) await test((local ? 'ملف الجهاز (start.bat)' : 'قاعدة الموقع') + ': جهازان يريان البيانات نفسها، والحذف والتعديل المتزامن والانقطاع بلا فقد', async () => {
     const realFetch = window.fetch, main = App.store.prefix, server = { text: null, rev: 'none', n: 0, up: true };
     window.fetch = async (u, o) => {
+      equal(u, local ? B.helperUrl + '/data' : '/api/data'); // كل طريقة فتح لا تلمس إلا مكانها
       if (!server.up) throw new TypeError('offline');
       const base = o.headers['X-Base'], reply = (status, body) => new Response(body, { status, headers: { 'X-Rev': server.rev } });
       if (o.method === 'GET') return server.text === null ? reply(404) : base === server.rev ? reply(204, null) : reply(200, server.text);
@@ -402,12 +404,11 @@
     const add = (name, code) => equal(App.products.save({ name, code, price: '1' }), null);
     const codes = () => S().products.map(p => p.code).sort().join();
     const fileCodes = () => JSON.parse(server.text).data.products.map(p => p.code).sort().join();
-    window.PAPER_PRICING_KEY = 'k';
     try {
       // متصفحان فيهما بيانات مختلفة قبل أول اتصال
       App.store.prefix = 'ppbs-test:b:'; App.store.init(); add('ب', '00002');
       App.store.prefix = 'ppbs-test:a:'; App.store.init(); add('أ', '00001');
-      B.helperUrl = 'x';
+      App.sync.on = true; App.sync.local = local; window.PAPER_PRICING_KEY = 'k';
       await use('new'); equal(server.text, null); // متصفح فارغ لا ينشئ ملفًا فارغًا
       await use('a'); equal(fileCodes(), '00001');
       await use('b'); equal(codes(), '00001,00002'); equal(fileCodes(), '00001,00002');
@@ -424,9 +425,9 @@
       // ملف لا يُقرأ يبقى كما هو
       server.text = 'تالف'; server.rev = 'bad'; add('هـ', '00005'); await App.sync.run(); equal(server.text, 'تالف'); equal(App.sync.status, 'error');
     } finally {
-      window.fetch = realFetch; B.helperUrl = ''; App.sync.status = 'off'; window.PAPER_PRICING_KEY = '';
+      window.fetch = realFetch; App.sync.on = false; App.sync.status = 'off';
       for (const n of ['a', 'b', 'new']) { App.store.prefix = 'ppbs-test:' + n + ':'; App.store.clearAll(); }
-      App.store.prefix = main; App.store.init();
+      App.sync.local = false; window.PAPER_PRICING_KEY = ''; App.store.prefix = main; App.store.init();
     }
   });
   await test('كل الصفحات تُعرض بلا أخطاء', () => {

@@ -127,6 +127,8 @@
     init() {
       this.warnings = [];
       this.readOnly = false;
+      // نسخة start.bat كانت مرتبطة بالسيرفر لفترة: ننسى الارتباط مرة واحدة، فيُضاف ما وصلها إلى ملف الجهاز ولا يُفقد
+      if (this.syncKey() === 'sync' && backend.getItem(this.key('cloud'))) ['cloud', 'sync'].forEach(k => backend.removeItem(this.key(k)));
       if (!persistent) this.warnings.push('المتصفح يمنع الحفظ الدائم. ستضيع البيانات عند إغلاق الصفحة؛ غادر وضع التصفح الخاص أو اسمح بالتخزين.');
       const version = Number(backend.getItem(this.key('schema')) || SCHEMA);
       if (version > SCHEMA) {
@@ -163,7 +165,7 @@
       const slot = this.key('corrupt:' + name);
       let saved = true;
       if (!this.readOnly && backend.getItem(slot) !== raw) saved = this.tryRaw(() => backend.setItem(slot, raw));
-      // ما في هذا المتصفح ناقص: تُقرأ بيانات الملف المشترك من جديد ولا يُكتب فوقها
+      // ما في هذا المتصفح ناقص: تُقرأ بيانات السيرفر من جديد ولا يُكتب فوقها
       const meta = this.syncMeta();
       if (meta) this.tryRaw(() => this.setSyncMeta({ rev: '', touched: meta.touched }));
       this.warnings.push('وجدنا ' + what + ' في ' + label + ' وتجاوزناها. ' +
@@ -172,11 +174,13 @@
 
     tryRaw(fn) { try { fn(); return true; } catch (e) { return false; } },
 
-    /* حالة المزامنة مع الملف المشترك: {rev: آخر نسخة عرفناها، touched: معرّفات ما تغير هنا ولم يصل بعد}. null = لم يتصل قط */
+    /* حالة المزامنة مع السيرفر: {rev: آخر نسخة عرفناها، touched: معرّفات ما تغير هنا ولم يصل بعد}. null = لم يتصل قط */
+    // 'cloud' مفتاح قديم: بياناتٌ حُفظت أثناء توقف الربط لم تُسجَّل فيه، فالمفتاح الجديد يجعلها تُضاف إلى السيرفر عند أول اتصال
+    syncKey: () => App.sync && App.sync.local ? 'sync' : 'site',
     syncMeta() {
-      try { const m = JSON.parse(backend.getItem(this.key('sync'))); return m && typeof m.rev === 'string' && m.touched ? m : null; } catch (e) { return null; }
+      try { const m = JSON.parse(backend.getItem(this.key(this.syncKey()))); return m && typeof m.rev === 'string' && m.touched ? m : null; } catch (e) { return null; }
     },
-    setSyncMeta(meta) { backend.setItem(this.key('sync'), JSON.stringify(meta)); },
+    setSyncMeta(meta) { backend.setItem(this.key(this.syncKey()), JSON.stringify(meta)); },
     track(patch) {
       const meta = this.syncMeta();
       if (!meta) return null;
@@ -195,7 +199,7 @@
       }
       return { rev: meta.rev, touched };
     },
-    /** محتوى الملف المشترك من المحفوظ فعلًا، بصيغة النسخة الاحتياطية نفسها */
+    /** ما يُرسل إلى السيرفر من المحفوظ فعلًا، بصيغة النسخة الاحتياطية نفسها */
     rawExport(app) {
       return '{"app":' + JSON.stringify(app) + ',"schema":' + SCHEMA + ',"exportedAt":"' + new Date().toISOString() + '","data":{' +
         KEYS.map(n => '"' + n + '":' + (backend.getItem(this.key(n)) || JSON.stringify(this.state[n]))).join(',\n') + '}}';
@@ -205,7 +209,7 @@
     commit(patch, fromFile) {
       if (this.readOnly) throw new Error('الحفظ متوقف لأن البيانات من إصدار أحدث.');
       const values = Object.assign({}, patch), sync = fromFile || this.track(patch);
-      if (sync) values.sync = sync;
+      if (sync) values[this.syncKey()] = sync;
       const names = Object.keys(values);
       const before = names.map(n => backend.getItem(this.key(n)));
       try {
@@ -236,7 +240,7 @@
       this.tryRaw(() => backend.setItem(this.key('ui:' + name), value));
     },
 
-    clearAll() { KEYS.concat('schema', 'lastBackup', 'sync', KEYS.map(k => 'corrupt:' + k)).forEach(n => backend.removeItem(this.key(n))); },
+    clearAll() { KEYS.concat('schema', 'lastBackup', 'cloud', 'site', 'sync', KEYS.map(k => 'corrupt:' + k)).forEach(n => backend.removeItem(this.key(n))); },
     clean, cleanList, DEFAULT_SETTINGS, SCHEMA, COLLECTIONS
   };
 
